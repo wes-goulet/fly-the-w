@@ -33,9 +33,13 @@ class FlyTheW extends HTMLElement {
         <style>
           :host {
             display: block;
-            width: 100%;
-            position: relative;
-            overflow: hidden;
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 99999;
+            pointer-events: none;
+            background: transparent;
           }
           canvas {
             display: block;
@@ -280,42 +284,9 @@ class FlyTheW extends HTMLElement {
     ctx.restore();
   }
 
-  _drawSky() {
-    const ctx = this._ctx;
-    const { _W: W, _H: H } = this;
-
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, H);
-    skyGrad.addColorStop(0, "#5ba3d9");
-    skyGrad.addColorStop(1, "#c8e8f8");
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, W, H);
-
-    ctx.fillStyle = "rgba(255,255,255,0.82)";
-    this._drawCloud(70, 55, 65);
-    this._drawCloud(W * 0.45, 38, 85);
-    this._drawCloud(W * 0.78, 65, 58);
-
-    const gGrad = ctx.createLinearGradient(0, H - 38, 0, H);
-    gGrad.addColorStop(0, "#5B8F2B");
-    gGrad.addColorStop(1, "#4a7a22");
-    ctx.fillStyle = gGrad;
-    ctx.fillRect(0, H - 38, W, 38);
-  }
-
-  _drawCloud(cx, cy, sz) {
-    const ctx = this._ctx;
-    ctx.beginPath();
-    ctx.arc(cx, cy, sz * 0.45, 0, Math.PI * 2);
-    ctx.arc(cx + sz * 0.32, cy - sz * 0.12, sz * 0.38, 0, Math.PI * 2);
-    ctx.arc(cx - sz * 0.32, cy + sz * 0.06, sz * 0.32, 0, Math.PI * 2);
-    ctx.arc(cx + sz * 0.62, cy + sz * 0.1, sz * 0.28, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
   _loop() {
     const ctx = this._ctx;
     ctx.clearRect(0, 0, this._W, this._H);
-    this._drawSky();
     this._drawPole();
     this._drawFlagMesh();
 
