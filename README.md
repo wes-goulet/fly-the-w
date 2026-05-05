@@ -10,7 +10,7 @@ Load the module from [jsDelivr](https://www.jsdelivr.com/package/npm/fly-the-w) 
 
 ```html
 <script type="module">
-  import "https://cdn.jsdelivr.net/npm/fly-the-w@0.1.0/fly-the-w.js";
+  import "https://cdn.jsdelivr.net/npm/fly-the-w@1.0.0/fly-the-w.js";
 </script>
 
 <fly-the-w></fly-the-w>

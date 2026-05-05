@@ -1,6 +1,6 @@
 {
   "name": "fly-the-w",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Chicago Cubs “Fly the W” flag as a custom element (<fly-the-w>).",
   "type": "module",
   "main": "./fly-the-w.js",
@@ -33,6 +33,9 @@
     "url": "https://github.com/wes-goulet/fly-the-w/issues"
   },
   "homepage": "https://github.com/wes-goulet/fly-the-w#readme",
+  "scripts": {
+    "bump-version": "node scripts/bump-version.mjs"
+  },
   "sideEffects": [
     "./fly-the-w.js"
   ]
