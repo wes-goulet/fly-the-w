@@ -34,7 +34,9 @@
   },
   "homepage": "https://github.com/wes-goulet/fly-the-w#readme",
   "scripts": {
-    "bump-version": "node scripts/bump-version.mjs"
+    "bump-version": "node scripts/bump-version.mjs",
+    "example": "npx --yes serve . -p 4173",
+    "start": "npm run example"
   },
   "sideEffects": [
     "./fly-the-w.js"
