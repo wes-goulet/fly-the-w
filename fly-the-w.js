@@ -212,8 +212,8 @@ class FlyTheW extends HTMLElement {
     const fx = this._fx;
     const fy = this._fy;
     const t = this._t;
-    const tA = t * 0.13;
-    const tB = t * 0.08;
+    const tA = t * 0.095;
+    const tB = t * 0.058;
 
     const colPx = this._colPx;
     const colWaveX = this._colWaveX;
@@ -224,20 +224,20 @@ class FlyTheW extends HTMLElement {
     // Per-column values (waves depend only on u and time, not row).
     for (let col = 0; col <= COLS; col++) {
       const u = col / COLS;
-      const uPi3 = u * Math.PI * 3;
-      const angA = uPi3 - tA;
+      const uPi = u * Math.PI * 2.5;
+      const angA = uPi - tA;
       colPx[col] = fx + u * flagW;
       colWaveY[col] =
-        Math.sin(angA) * (u * 22) +
-        Math.sin(u * Math.PI * 1.6 - tB + 1.1) * (u * 9);
-      colWaveX[col] = Math.cos(angA) * (u * 4);
+        Math.sin(angA) * (u * 15.5) +
+        Math.sin(u * Math.PI * 1.4 - tB + 1.1) * (u * 6);
+      colWaveX[col] = Math.cos(angA) * (u * 2.9);
 
       // Cell-center slope/lighting (one per cell column, not per quad point).
       if (col < COLS) {
         const uc = (col + 0.5) / COLS;
-        const slope = Math.cos(uc * Math.PI * 3 - tA);
+        const slope = Math.cos(uc * Math.PI * 2.5 - tA);
         colSlope[col] = slope;
-        colLight[col] = 0.82 + slope * 0.18;
+        colLight[col] = 0.84 + slope * 0.14;
       }
     }
 
@@ -285,19 +285,23 @@ class FlyTheW extends HTMLElement {
         const blIdx = nextRowBase + col;
         const brIdx = blIdx + 1;
 
-        const tlx = mx[tlIdx], tly = my[tlIdx];
-        const trx = mx[trIdx], tryy = my[trIdx];
-        const blx = mx[blIdx], bly = my[blIdx];
-        const brx = mx[brIdx], bry = my[brIdx];
+        const tlx = mx[tlIdx],
+          tly = my[tlIdx];
+        const trx = mx[trIdx],
+          tryy = my[trIdx];
+        const blx = mx[blIdx],
+          bly = my[blIdx];
+        const brx = mx[brIdx],
+          bry = my[brIdx];
 
         const su = col * sw;
         const light = colLight[col];
 
         // Lighting fill color reused for both triangles in this cell.
         const lightStyle =
-          light > 0.92
-            ? `rgba(255,255,255,${(light - 0.92) * 2.5})`
-            : `rgba(0,0,0,${(1 - light) * 0.38})`;
+          light > 0.93
+            ? `rgba(255,255,255,${(light - 0.93) * 2.35})`
+            : `rgba(0,0,0,${(1 - light) * 0.33})`;
 
         // --- Triangle 1: (tl, tr, br) maps to (su,sv), (su+sw,sv), (su+sw,sv+sh)
         // Affine simplification (regular grid sub-rect):
