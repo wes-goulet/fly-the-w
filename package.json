@@ -1,6 +1,6 @@
 {
   "name": "fly-the-w",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Chicago Cubs “Fly the W” flag as a custom element (<fly-the-w>).",
   "type": "module",
   "main": "./fly-the-w.js",
