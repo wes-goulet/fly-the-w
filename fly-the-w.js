@@ -383,45 +383,11 @@ class FlyTheW extends HTMLElement {
     }
   }
 
-  _drawPole() {
-    const ctx = this._ctx;
-    const fx = this._fx;
-    const fy = this._fy;
-    const flagH = this._flagHVal;
-    // Top of pole tracks the top-left mesh point (col=0, row=0).
-    const topY = this._meshY[0];
-
-    ctx.save();
-    const grad = ctx.createLinearGradient(fx - 4, 0, fx + 4, 0);
-    grad.addColorStop(0, "#aaa");
-    grad.addColorStop(0.4, "#eee");
-    grad.addColorStop(1, "#999");
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = 5;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(fx, topY - 12);
-    ctx.lineTo(fx, fy + flagH + 28);
-    ctx.stroke();
-
-    const rg = ctx.createRadialGradient(fx - 1, topY - 16, 1, fx, topY - 15, 7);
-    rg.addColorStop(0, "#fff");
-    rg.addColorStop(1, "#aaa");
-    ctx.fillStyle = rg;
-    ctx.beginPath();
-    ctx.arc(fx, topY - 15, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
   _loop() {
     const ctx = this._ctx;
     ctx.clearRect(0, 0, this._W, this._H);
 
-    // Compute the mesh once per frame; both the pole (which reads meshY[0])
-    // and the flag draw use the same data.
     this._computeMesh();
-    this._drawPole();
     this._drawFlagMesh();
 
     this._fx += this._speedVal;
