@@ -8,15 +8,14 @@
  *   document.querySelector('fly-the-w').fly();
  *
  * Attributes:
- *   speed      — pixels per frame (default: 4)
+ *   speed      — pixels per 60fps frame (default: 4)
  *   flag-width — flag width in px (default: 140)
  *   flag-height— flag height in px (default: 100)
  *   autofly    — if present, flies on connect (default: off; boolean attribute)
  */
-const COLS = 16;
-const ROWS = 10;
-const POINTS_PER_ROW = COLS + 1;
-const POINT_COUNT = POINTS_PER_ROW * (ROWS + 1);
+const COLS = 24;
+const FRAME_MS = 1000 / 60;
+const MAX_DPR = 2;
 
 class FlyTheW extends HTMLElement {
   static get observedAttributes() {
@@ -33,6 +32,7 @@ class FlyTheW extends HTMLElement {
     this._fx = 0;
     this._fy = 0;
     this._t = 0;
+    this._lastFrameAt = null;
 
     this._speedVal = 4;
     this._flagWVal = 140;
@@ -41,15 +41,6 @@ class FlyTheW extends HTMLElement {
     this._wTex = null;
     this._wTexW = 0;
     this._wTexH = 0;
-    // Pattern + reusable matrix used to map the W texture onto each mesh
-    // triangle without ctx.clip() / save / restore. This is dramatically
-    // faster than clip+drawImage+full-viewport fillRect on Safari and
-    // Firefox, whose 2D canvases don't tighten clip bounds the way Skia does.
-    this._pattern = null;
-    this._patternMatrix = null;
-    // Per-column lighting-overlay rgba() strings, recomputed once per frame
-    // and shared across the two triangles in each cell.
-    this._lightStyles = new Array(COLS);
 
     this._W = 0;
     this._H = 0;
@@ -58,17 +49,12 @@ class FlyTheW extends HTMLElement {
     this._lastResizeH = 0;
 
     // Per-column scratch buffers (depend only on `u` / time).
-    this._colPx = new Float32Array(POINTS_PER_ROW);
-    this._colWaveX = new Float32Array(POINTS_PER_ROW);
-    this._colWaveY = new Float32Array(POINTS_PER_ROW);
-    this._colSlope = new Float32Array(COLS); // one per cell, sampled at center
+    this._colPx = new Float32Array(COLS + 1);
+    this._colWaveX = new Float32Array(COLS + 1);
+    this._colWaveY = new Float32Array(COLS + 1);
     this._colLight = new Float32Array(COLS);
 
-    // Flat mesh point grid: (COLS+1) x (ROWS+1) x/y values.
-    this._meshX = new Float32Array(POINT_COUNT);
-    this._meshY = new Float32Array(POINT_COUNT);
-
-    this._loopBound = () => this._loop();
+    this._loopBound = (now) => this._loop(now);
   }
 
   connectedCallback() {
@@ -144,7 +130,7 @@ class FlyTheW extends HTMLElement {
     this._isFlying = true;
     cancelAnimationFrame(this._animId);
     this._reset();
-    this._loop();
+    this._loop(performance.now());
   }
 
   // --- Private ---
@@ -159,7 +145,7 @@ class FlyTheW extends HTMLElement {
   }
 
   _resize() {
-    const dpr = devicePixelRatio || 1;
+    const dpr = Math.min(Math.max(devicePixelRatio || 1, 1), MAX_DPR);
     const w = this.offsetWidth || 400;
     const h = this.offsetHeight || 340;
     if (
@@ -175,6 +161,7 @@ class FlyTheW extends HTMLElement {
     this._canvas.width = Math.round(w * dpr);
     this._canvas.height = Math.round(h * dpr);
     this._ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this._ctx.imageSmoothingEnabled = true;
     this._W = w;
     this._H = h;
     return true;
@@ -184,13 +171,14 @@ class FlyTheW extends HTMLElement {
     this._fx = -this._flagWVal - 40;
     this._fy = this._H * 0.22;
     this._t = 0;
+    this._lastFrameAt = null;
   }
 
   _buildWTexture() {
     const fw = this._flagWVal;
     const fh = this._flagHVal;
-    const texW = fw * 2;
-    const texH = fh * 2;
+    const texW = Math.round(fw * 2);
+    const texH = Math.round(fh * 2);
     if (this._wTex && this._wTexW === texW && this._wTexH === texH) {
       return;
     }
@@ -213,20 +201,11 @@ class FlyTheW extends HTMLElement {
     this._wTex = tex;
     this._wTexW = texW;
     this._wTexH = texH;
-
-    // (Re)build the CanvasPattern whenever the texture dimensions change.
-    // The pattern's transform is updated per-triangle in _drawFlagMesh.
-    this._pattern = this._ctx.createPattern(tex, "no-repeat");
-    if (!this._patternMatrix) {
-      this._patternMatrix = new DOMMatrix();
-    }
   }
 
-  _computeMesh() {
+  _computeColumns() {
     const flagW = this._flagWVal;
-    const flagH = this._flagHVal;
     const fx = this._fx;
-    const fy = this._fy;
     const t = this._t;
     const tA = t * 0.095;
     const tB = t * 0.058;
@@ -234,7 +213,6 @@ class FlyTheW extends HTMLElement {
     const colPx = this._colPx;
     const colWaveX = this._colWaveX;
     const colWaveY = this._colWaveY;
-    const colSlope = this._colSlope;
     const colLight = this._colLight;
 
     // Per-column values (waves depend only on u and time, not row).
@@ -252,146 +230,90 @@ class FlyTheW extends HTMLElement {
       if (col < COLS) {
         const uc = (col + 0.5) / COLS;
         const slope = Math.cos(uc * Math.PI * 2.5 - tA);
-        colSlope[col] = slope;
         colLight[col] = 0.84 + slope * 0.14;
       }
     }
-
-    // Build full mesh grid into flat typed arrays.
-    const mx = this._meshX;
-    const my = this._meshY;
-    const invRows = 1 / ROWS;
-    for (let row = 0; row <= ROWS; row++) {
-      const v = row * invRows;
-      const xLean = 1 - v * 0.3;
-      const yOffset = fy + v * flagH;
-      const rowBase = row * POINTS_PER_ROW;
-      for (let col = 0; col <= COLS; col++) {
-        const idx = rowBase + col;
-        mx[idx] = colPx[col] + colWaveX[col] * xLean;
-        my[idx] = yOffset + colWaveY[col];
-      }
-    }
   }
 
-  _drawFlagMesh() {
-    const pattern = this._pattern;
-    if (!pattern) return;
+  _drawFlagStrips() {
+    const tex = this._wTex;
+    if (!tex) return;
 
     const ctx = this._ctx;
-    const mx = this._meshX;
-    const my = this._meshY;
+    const flagH = this._flagHVal;
+    const fy = this._fy;
+    const colPx = this._colPx;
+    const colWaveX = this._colWaveX;
+    const colWaveY = this._colWaveY;
     const colLight = this._colLight;
-    const m = this._patternMatrix;
-    const lightStyles = this._lightStyles;
 
     const sw = this._wTexW / COLS;
-    const sh = this._wTexH / ROWS;
     const invSw = 1 / sw;
-    const invSh = 1 / sh;
+    const invTexH = 1 / this._wTexH;
+    const overlap = 0.75;
 
-    // Pre-compute one rgba() string per column (32 strings, not 640).
     for (let col = 0; col < COLS; col++) {
+      const sx = col * sw;
+      const tlx = colPx[col] + colWaveX[col];
+      const tly = fy + colWaveY[col];
+      const trx = colPx[col + 1] + colWaveX[col + 1];
+      const tryy = fy + colWaveY[col + 1];
+      const blx = colPx[col] + colWaveX[col] * 0.7;
+      const bly = fy + flagH + colWaveY[col];
+
+      // One affine transform per strip keeps the waving look without the
+      // hundreds of CanvasPattern transforms that Safari struggles with.
+      const a = (trx - tlx) * invSw;
+      const b = (blx - tlx) * invTexH;
+      const d = (tryy - tly) * invSw;
+      const e = (bly - tly) * invTexH;
+      const c = tlx - a * sx;
+      const f = tly - d * sx;
+      const sourceX = Math.max(0, sx - overlap);
+      const sourceW = Math.min(this._wTexW - sourceX, sw + overlap * 2);
       const light = colLight[col];
-      lightStyles[col] =
-        light > 0.93
-          ? `rgba(255,255,255,${(light - 0.93) * 2.35})`
-          : `rgba(0,0,0,${(1 - light) * 0.33})`;
-    }
 
-    for (let row = 0; row < ROWS; row++) {
-      const rowBase = row * POINTS_PER_ROW;
-      const nextRowBase = rowBase + POINTS_PER_ROW;
-      const sv = row * sh;
-      for (let col = 0; col < COLS; col++) {
-        const tlIdx = rowBase + col;
-        const trIdx = tlIdx + 1;
-        const blIdx = nextRowBase + col;
-        const brIdx = blIdx + 1;
+      ctx.save();
+      ctx.transform(a, d, b, e, c, f);
+      ctx.drawImage(
+        tex,
+        sourceX,
+        0,
+        sourceW,
+        this._wTexH,
+        sourceX,
+        0,
+        sourceW,
+        this._wTexH,
+      );
 
-        const tlx = mx[tlIdx],
-          tly = my[tlIdx];
-        const trx = mx[trIdx],
-          tryy = my[trIdx];
-        const blx = mx[blIdx],
-          bly = my[blIdx];
-        const brx = mx[brIdx],
-          bry = my[brIdx];
-
-        const su = col * sw;
-        const lightStyle = lightStyles[col];
-
-        // --- Triangle 1: (tl, tr, br) maps to (su,sv), (su+sw,sv), (su+sw,sv+sh)
-        // Affine that maps texel (u,v) -> canvas (a*u + b*v + c, d*u + e*v + f).
-        {
-          const a = (trx - tlx) * invSw;
-          const b = (brx - trx) * invSh;
-          const d = (tryy - tly) * invSw;
-          const e = (bry - tryy) * invSh;
-          const c = tlx - a * su - b * sv;
-          const f = tly - d * su - e * sv;
-
-          // DOMMatrix property layout: a=m11, b=m12, c=m21, d=m22, e=m41, f=m42.
-          // Same parameter remapping as ctx.transform(a, d, b, e, c, f).
-          m.a = a;
-          m.b = d;
-          m.c = b;
-          m.d = e;
-          m.e = c;
-          m.f = f;
-          pattern.setTransform(m);
-
-          ctx.beginPath();
-          ctx.moveTo(tlx, tly);
-          ctx.lineTo(trx, tryy);
-          ctx.lineTo(brx, bry);
-          ctx.closePath();
-          ctx.fillStyle = pattern;
-          ctx.fill();
-          ctx.fillStyle = lightStyle;
-          ctx.fill();
-        }
-
-        // --- Triangle 2: (tl, br, bl) maps to (su,sv), (su+sw,sv+sh), (su,sv+sh)
-        {
-          const a = (brx - blx) * invSw;
-          const b = (blx - tlx) * invSh;
-          const d = (bry - bly) * invSw;
-          const e = (bly - tly) * invSh;
-          const c = tlx - a * su - b * sv;
-          const f = tly - d * su - e * sv;
-
-          m.a = a;
-          m.b = d;
-          m.c = b;
-          m.d = e;
-          m.e = c;
-          m.f = f;
-          pattern.setTransform(m);
-
-          ctx.beginPath();
-          ctx.moveTo(tlx, tly);
-          ctx.lineTo(brx, bry);
-          ctx.lineTo(blx, bly);
-          ctx.closePath();
-          ctx.fillStyle = pattern;
-          ctx.fill();
-          ctx.fillStyle = lightStyle;
-          ctx.fill();
-        }
+      if (light > 0.93) {
+        ctx.globalAlpha = (light - 0.93) * 2.35;
+        ctx.fillStyle = "#fff";
+      } else {
+        ctx.globalAlpha = (1 - light) * 0.33;
+        ctx.fillStyle = "#000";
       }
+      ctx.fillRect(sourceX, 0, sourceW, this._wTexH);
+      ctx.restore();
     }
   }
 
-  _loop() {
+  _loop(now) {
+    const frameScale =
+      this._lastFrameAt === null
+        ? 1
+        : Math.min((now - this._lastFrameAt) / FRAME_MS, 2.5);
+    this._lastFrameAt = now;
+
     const ctx = this._ctx;
     ctx.clearRect(0, 0, this._W, this._H);
 
-    this._computeMesh();
-    this._drawFlagMesh();
+    this._computeColumns();
+    this._drawFlagStrips();
 
-    this._fx += this._speedVal;
-    this._t += 1;
+    this._fx += this._speedVal * frameScale;
+    this._t += frameScale;
 
     if (this._fx < this._W + 20) {
       this._animId = requestAnimationFrame(this._loopBound);
